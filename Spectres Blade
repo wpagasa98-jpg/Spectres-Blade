@@ -1,0 +1,551 @@
+--[[
+    SPECTRES BLADE - Forsaken Killer AI Training Bot
+    Version 3.0 | Public + Private Server Stable
+    Mobile + PC Compatible
+    For training use in private/public servers.
+]]
+
+-- ================================================
+-- SERVICES
+-- ================================================
+local Players            = game:GetService("Players")
+local RunService         = game:GetService("RunService")
+local PathfindingService = game:GetService("PathfindingService")
+local CoreGui            = game:GetService("CoreGui")
+local TweenService       = game:GetService("TweenService")
+local UserInputService   = game:GetService("UserInputService")
+local Workspace          = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- ================================================
+-- CLEANUP OLD INSTANCE
+-- ================================================
+if CoreGui:FindFirstChild("SpectresBlade") then
+    CoreGui:FindFirstChild("SpectresBlade"):Destroy()
+end
+
+-- ================================================
+-- MOBILE DETECTION
+-- ================================================
+local IsMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+-- ================================================
+-- GUI SETUP
+-- ================================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name            = "SpectresBlade"
+ScreenGui.ResetOnSpawn    = false
+ScreenGui.IgnoreGuiInset  = true
+ScreenGui.Parent          = CoreGui
+
+local FW = IsMobile and 0.55 or 0.22
+local FH = IsMobile and 0.78 or 0.82
+local FX = IsMobile and 0.02 or 0.39
+local FY = IsMobile and 0.10 or 0.09
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size            = UDim2.new(FW, 0, FH, 0)
+MainFrame.Position        = UDim2.new(FX, 0, FY, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 26)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active          = true
+MainFrame.Draggable       = true
+MainFrame.Parent          = ScreenGui
+
+local function AddCorner(parent, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(radius or 0.05, 0)
+    c.Parent = parent
+    return c
+end
+
+local function AddStroke(parent, color, thickness)
+    local s = Instance.new("UIStroke")
+    s.Color     = color or Color3.fromRGB(160, 0, 220)
+    s.Thickness = thickness or 2
+    s.Parent    = parent
+    return s
+end
+
+AddCorner(MainFrame, 0.03)
+AddStroke(MainFrame, Color3.fromRGB(160, 0, 220), 2)
+
+local function MakeLabel(parent, text, size, posY, textSize, color, align)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size               = UDim2.new(size or 0.96, 0, 0.05, 0)
+    lbl.Position           = UDim2.new(0.02, 0, posY, 0)
+    lbl.Text               = text
+    lbl.TextSize           = IsMobile and (textSize + 3) or textSize
+    lbl.TextColor3         = color or Color3.fromRGB(230, 230, 230)
+    lbl.BackgroundTransparency = 1
+    lbl.Font               = Enum.Font.GothamBold
+    lbl.TextXAlignment     = align or Enum.TextXAlignment.Left
+    lbl.TextScaled         = false
+    lbl.Parent             = parent
+    return lbl
+end
+
+local function MakeDivider(parent, posY)
+    local d = Instance.new("Frame")
+    d.Size             = UDim2.new(0.9, 0, 0.003, 0)
+    d.Position         = UDim2.new(0.05, 0, posY, 0)
+    d.BackgroundColor3 = Color3.fromRGB(100, 0, 160)
+    d.BorderSizePixel  = 0
+    d.Parent           = parent
+    return d
+end
+
+-- Title bar
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size             = UDim2.new(0.12, 0, 0.06, 0)
+MinBtn.Position         = UDim2.new(0.86, 0, 0.005, 0)
+MinBtn.Text             = "-"
+MinBtn.TextSize         = IsMobile and 24 or 18
+MinBtn.TextColor3       = Color3.fromRGB(255, 255, 255)
+MinBtn.BackgroundColor3 = Color3.fromRGB(80, 0, 130)
+MinBtn.Font             = Enum.Font.GothamBold
+MinBtn.BorderSizePixel  = 0
+MinBtn.Parent           = MainFrame
+AddCorner(MinBtn, 0.3)
+
+local TitleLbl    = MakeLabel(MainFrame, "SPECTRES BLADE",      0.82, 0.005, 17, Color3.fromRGB(190, 80, 255))
+local SubLbl      = MakeLabel(MainFrame, "Forsaken AI Bot v3.0",0.82, 0.07,  11, Color3.fromRGB(140, 140, 160))
+TitleLbl.Font = Enum.Font.GothamBold
+SubLbl.Font   = Enum.Font.Gotham
+
+MakeDivider(MainFrame, 0.13)
+
+local StatusLbl = MakeLabel(MainFrame, "Status: Waiting...", 0.96, 0.14, 11, Color3.fromRGB(255, 200, 50))
+local KillerLbl = MakeLabel(MainFrame, "Killer: None",       0.96, 0.19, 11, Color3.fromRGB(255, 100, 100))
+local ModeLbl   = MakeLabel(MainFrame, "Mode: IDLE",         0.96, 0.23, 11, Color3.fromRGB(100, 200, 255))
+local TargetLbl = MakeLabel(MainFrame, "Target: None",       0.96, 0.27, 11, Color3.fromRGB(200, 200, 100))
+local FPSLbl    = MakeLabel(MainFrame, "FPS: 0",             0.96, 0.31, 10, Color3.fromRGB(160, 160, 160))
+StatusLbl.Font = Enum.Font.Gotham
+KillerLbl.Font = Enum.Font.Gotham
+ModeLbl.Font   = Enum.Font.Gotham
+TargetLbl.Font = Enum.Font.Gotham
+FPSLbl.Font    = Enum.Font.Gotham
+
+MakeDivider(MainFrame, 0.35)
+
+local BtnContainer = Instance.new("Frame")
+BtnContainer.Size               = UDim2.new(0.9, 0, 0.55, 0)
+BtnContainer.Position           = UDim2.new(0.05, 0, 0.37, 0)
+BtnContainer.BackgroundTransparency = 1
+BtnContainer.ClipsDescendants   = true
+BtnContainer.Parent             = MainFrame
+
+local UIList = Instance.new("UIListLayout")
+UIList.FillDirection = Enum.FillDirection.Vertical
+UIList.Padding       = UDim.new(0.02, 0)
+UIList.Parent        = BtnContainer
+
+local function MakePageBtn(text, posX)
+    local b = Instance.new("TextButton")
+    b.Size             = UDim2.new(0.48, 0, 0.05, 0)
+    b.Position         = UDim2.new(posX, 0, 0.94, 0)
+    b.Text             = text
+    b.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
+    b.TextColor3       = Color3.fromRGB(255, 255, 255)
+    b.Font             = Enum.Font.GothamBold
+    b.TextSize         = IsMobile and 16 or 13
+    b.BorderSizePixel  = 0
+    b.Parent           = MainFrame
+    AddCorner(b, 0.3)
+    return b
+end
+
+local PageLeft  = MakePageBtn("PREV", 0.01)
+local PageRight = MakePageBtn("NEXT", 0.51)
+
+-- Minimize logic
+local minimized    = false
+local HideOnMin    = {SubLbl, StatusLbl, KillerLbl, ModeLbl, TargetLbl, FPSLbl, BtnContainer, PageLeft, PageRight}
+
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    local targetH = minimized and 0.09 or FH
+    MinBtn.Text   = minimized and "+" or "-"
+    TweenService:Create(MainFrame, TweenInfo.new(0.22), {
+        Size = UDim2.new(FW, 0, targetH, 0)
+    }):Play()
+    for _, v in ipairs(HideOnMin) do
+        v.Visible = not minimized
+    end
+    for _, d in ipairs(MainFrame:GetChildren()) do
+        if d:IsA("Frame") and d ~= BtnContainer then
+            d.Visible = not minimized
+        end
+    end
+    TitleLbl.Visible = true
+    MinBtn.Visible   = true
+end)
+
+-- ================================================
+-- KILLER SPEED TABLE (Forsaken Wiki 2026)
+-- ================================================
+local KillerSpeeds = {
+    Slasher      = { walk = 9, sprint = 19 },
+    C00lkidd     = { walk = 9, sprint = 16 },
+    JohnDoe      = { walk = 8, sprint = 16 },
+    ["1x1x1x1"]  = { walk = 9, sprint = 18 },
+    Noli         = { walk = 8, sprint = 17 },
+    Guest666     = { walk = 9, sprint = 21 },
+    Nosferatu    = { walk = 9, sprint = 20 },
+}
+
+-- ================================================
+-- CONFIG
+-- ================================================
+local CONFIG = {
+    STAMINA_SAFE         = 28,
+    STAMINA_FULL         = 94,
+    STAMINA_MAX          = 110,
+    ATTACK_RANGE         = 6.5,
+    DODGE_DETECT_RANGE   = 18,
+    DODGE_RETREAT        = 15,
+    DODGE_REACT          = 0.10,
+    TASK_RANGE           = 38,
+    LOOP_CLUSTER_DIST    = 12,
+    LOOP_THRESHOLD       = 9,
+    PATH_RETRY_MAX       = 3,
+    PATH_COMPUTE_WAIT    = 0.25,   -- throttle pathfinding calls
+    SWITCH_BACK_DELAY    = 3.0,
+    TICK_RATE            = 0.05,   -- heartbeat throttle (seconds)
+    DODGE_COOLDOWN       = 1.5,    -- prevent dodge spam on busy servers
+    -- Map and lobby bounds
+    MAP_MIN  = Vector3.new(-2000, -500, -2000),
+    MAP_MAX  = Vector3.new( 2000,  1000,  2000),
+    LOBBY_MIN = Vector3.new(-350, -10, -350),
+    LOBBY_MAX = Vector3.new( 350,  120,  350),
+}
+
+-- ================================================
+-- AI STATE
+-- ================================================
+local AI = {
+    enabled       = false,
+    isKillerTurn  = false,
+    currentKiller = nil,
+    mode          = "IDLE",
+    mainTarget    = nil,
+    currentTarget = nil,
+    staminaVal    = 110,
+    exhausted     = false,
+    abilityCD     = {},
+    loopHistory   = {},
+    patrolIndex   = 1,
+    pathRetries   = 0,
+    dodging       = false,
+    attackerPos   = nil,
+    switchTimer   = 0,
+    lastTick      = 0,
+    lastPathTime  = 0,
+    lastDodgeTime = 0,
+}
+
+-- ================================================
+-- KILLER PROFILES (all 7, all abilities)
+-- ================================================
+local KillerProfiles = {
+
+    Slasher = {
+        abilities = {
+            { name = "GashingWound", key = Enum.KeyCode.Q, cd = 8  },
+            { name = "Behead",       key = Enum.KeyCode.E, cd = 14 },
+            { name = "RagingPace",   key = Enum.KeyCode.R, cd = 20 },
+        },
+        onChase = function(dist, hp)
+            if dist < CONFIG.ATTACK_RANGE then return "GashingWound" end
+            if dist < CONFIG.ATTACK_RANGE * 2.5 and hp < 60 then return "Behead" end
+            if AI.staminaVal < 55 then return "RagingPace" end
+            return "MOVE"
+        end,
+        onTaskInterrupt = function() return "Behead" end,
+        onLoop          = function() return "CUT" end,
+        onDodgePunish   = function() return "GashingWound" end,
+    },
+
+    C00lkidd = {
+        abilities = {
+            { name = "WalkspeedOverride", key = Enum.KeyCode.Q, cd = 15 },
+            { name = "PizzaDelivery",     key = Enum.KeyCode.E, cd = 20 },
+            { name = "CorruptNature",     key = Enum.KeyCode.R, cd = 12 },
+            { name = "Punch",             key = Enum.KeyCode.F, cd = 2  },
+        },
+        onChase = function(dist, hp)
+            if AI.staminaVal < 50 then return "WalkspeedOverride" end
+            if dist < 28 then return "PizzaDelivery" end
+            if dist > 30 then return "CorruptNature" end
+            if dist < CONFIG.ATTACK_RANGE then return "Punch" end
+            return "MOVE"
+        end,
+        onTaskInterrupt = function() return "PizzaDelivery" end,
+        onLoop          = function() return "ZONE" end,
+        onDodgePunish   = function() return "Punch" end,
+    },
+
+    JohnDoe = {
+        abilities = {
+            { name = "DigitalFootprint", key = Enum.KeyCode.Q, cd = 18 },
+            { name = "Teleport",         key = Enum.KeyCode.E, cd = 22 },
+            { name = "SpikeTrap",        key = Enum.KeyCode.R, cd = 14 },
+        },
+        onChase = function(dist, hp)
+            if dist < 22 then return "DigitalFootprint" end
+            if dist > 42 then return "Teleport" end
+            return "SpikeTrap"
+        end,
+        onTaskInterrupt = function() return "SpikeTrap" end,
+        onLoop          = function() return "TRAP" end,
+        onDodgePunish   = function() return "SpikeTrap" end,
+    },
+
+    ["1x1x1x1"] = {
+        abilities = {
+            { name = "MassInfection", key = Enum.KeyCode.Q, cd = 14 },
+            { name = "Entanglement",  key = Enum.KeyCode.E, cd = 18 },
+            { name = "UnstableEye",   key = Enum.KeyCode.R, cd = 25 },
+        },
+        onChase = function(dist, hp)
+            if dist > 28 then return "MassInfection" end
+            if dist < 22 then return "Entanglement" end
+            return "UnstableEye"
+        end,
+        onTaskInterrupt = function() return "MassInfection" end,
+        onLoop          = function() return "PROJECTILE" end,
+        onDodgePunish   = function() return "Entanglement" end,
+    },
+
+    Noli = {
+        abilities = {
+            { name = "FakeClone", key = Enum.KeyCode.Q, cd = 16 },
+            { name = "Ambush",    key = Enum.KeyCode.E, cd = 24 },
+            { name = "Veilstep",  key = Enum.KeyCode.R, cd = 20 },
+        },
+        onChase = function(dist, hp)
+            if dist > 28 then return "FakeClone" end
+            if dist > 16 then return "Ambush" end
+            if dist > 10 then return "Veilstep" end
+            return "MOVE"
+        end,
+        onTaskInterrupt = function() return "Ambush" end,
+        onLoop          = function() return "FAKE" end,
+        onDodgePunish   = function() return "Ambush" end,
+    },
+
+    Guest666 = {
+        abilities = {
+            { name = "Hemorrhage", key = Enum.KeyCode.Q, cd = 8  },
+            { name = "VoidWalk",   key = Enum.KeyCode.E, cd = 8  },
+            { name = "BloodHunt",  key = Enum.KeyCode.R, cd = 45 },
+        },
+        onChase = function(dist, hp)
+            if dist < 26 then return "Hemorrhage" end
+            if dist > 20 then return "VoidWalk" end
+            return "BloodHunt"
+        end,
+        onTaskInterrupt = function() return "Hemorrhage" end,
+        onLoop          = function() return "BLEED" end,
+        onDodgePunish   = function() return "Hemorrhage" end,
+    },
+
+    Nosferatu = {
+        abilities = {
+            { name = "Bloodhook",    key = Enum.KeyCode.Q, cd = 12 },
+            { name = "TerrorShriek", key = Enum.KeyCode.E, cd = 20 },
+            { name = "NightShroud",  key = Enum.KeyCode.R, cd = 30 },
+        },
+        onChase = function(dist, hp)
+            if dist > 18 and AI:IsDiveSafe() then return "Bloodhook" end
+            if dist < 24 then return "TerrorShriek" end
+            return "NightShroud"
+        end,
+        onTaskInterrupt = function() return "TerrorShriek" end,
+        onLoop          = function() return "DIVE" end,
+        onDodgePunish   = function() return "Bloodhook" end,
+    },
+}
+
+-- ================================================
+-- SAFE CALL WRAPPER
+-- Prevents any single error from crashing the loop
+-- ================================================
+local function SafeCall(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+        warn("[SpectresBlade] Error: " .. tostring(err))
+    end
+end
+
+-- ================================================
+-- UTILITY
+-- ================================================
+local function IsInLobby(pos)
+    local mn, mx = CONFIG.LOBBY_MIN, CONFIG.LOBBY_MAX
+    return pos.X > mn.X and pos.X < mx.X
+       and pos.Y > mn.Y and pos.Y < mx.Y
+       and pos.Z > mn.Z and pos.Z < mx.Z
+end
+
+local function IsInMap(pos)
+    local mn, mx = CONFIG.MAP_MIN, CONFIG.MAP_MAX
+    return pos.X > mn.X and pos.X < mx.X
+       and pos.Y > mn.Y and pos.Y < mx.Y
+       and pos.Z > mn.Z and pos.Z < mx.Z
+end
+
+local function SafeGetHRP(player)
+    local ok, hrp = pcall(function()
+        return player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    end)
+    return ok and hrp or nil
+end
+
+local function SafeGetHumanoid(player)
+    local ok, hum = pcall(function()
+        return player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    end)
+    return ok and hum or nil
+end
+
+local function SafeGetHP(player)
+    local hum = SafeGetHumanoid(player)
+    if not hum then return 0 end
+    local ok, hp = pcall(function() return hum.Health end)
+    return ok and hp or 0
+end
+
+local function SafeGetMaxHP(player)
+    local hum = SafeGetHumanoid(player)
+    if not hum then return 100 end
+    local ok, mhp = pcall(function() return hum.MaxHealth end)
+    return ok and mhp or 100
+end
+
+local function GetKillerChar()
+    local ok, c = pcall(function() return LocalPlayer.Character end)
+    return ok and c or nil
+end
+
+local function GetKillerHRP()
+    local c = GetKillerChar()
+    if not c then return nil end
+    local ok, hrp = pcall(function() return c:FindFirstChild("HumanoidRootPart") end)
+    return ok and hrp or nil
+end
+
+local function GetKillerHumanoid()
+    local c = GetKillerChar()
+    if not c then return nil end
+    local ok, hum = pcall(function() return c:FindFirstChildOfClass("Humanoid") end)
+    return ok and hum or nil
+end
+
+local function IsPlayerValid(player)
+    if not player then return false end
+    local ok, result = pcall(function()
+        return player.Parent ~= nil
+            and player.Character ~= nil
+            and SafeGetHP(player) > 0
+            and SafeGetHRP(player) ~= nil
+    end)
+    return ok and result
+end
+
+-- ================================================
+-- KILLER TURN DETECTION
+-- Multi-layered check for public server reliability
+-- ================================================
+local function DetectIsKillerTurn()
+    local char = GetKillerChar()
+    if not char then return false end
+
+    -- Layer 1: Player-level role values
+    local roleNames = {"Role", "IsKiller", "Team", "PlayerRole", "KillerRole"}
+    for _, rname in ipairs(roleNames) do
+        local val = LocalPlayer:FindFirstChild(rname)
+        if val then
+            local ok, v = pcall(function() return val.Value end)
+            if ok then
+                if type(v) == "string" and v:lower():find("killer") then return true end
+                if type(v) == "boolean" and v == true then return true end
+            end
+        end
+    end
+
+    -- Layer 2: Character-level tags
+    for _, rname in ipairs(roleNames) do
+        local val = char:FindFirstChild(rname)
+        if val then
+            local ok, v = pcall(function() return val.Value end)
+            if ok then
+                if type(v) == "string" and v:lower():find("killer") then return true end
+                if type(v) == "boolean" and v == true then return true end
+            end
+        end
+    end
+
+    -- Layer 3: Killer-specific tools or scripts in character
+    local kw = {
+        "killer","slasher","c00lkidd","johndoe","john_doe",
+        "1x1x1x1","noli","guest666","nosferatu"
+    }
+    for _, obj in ipairs(char:GetChildren()) do
+        if obj:IsA("Tool") or obj:IsA("LocalScript") or obj:IsA("Script") then
+            local n = obj.Name:lower()
+            for _, word in ipairs(kw) do
+                if n:find(word, 1, true) then return true end
+            end
+        end
+    end
+
+    -- Layer 4: PlayerGui killer UI check
+    local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+    if pgui then
+        local killerGui = pgui:FindFirstChild("KillerGui", true)
+            or pgui:FindFirstChild("KillerHUD", true)
+            or pgui:FindFirstChild("KillerUI", true)
+        if killerGui then return true end
+    end
+
+    return false
+end
+
+local function DetectKillerName()
+    local char = GetKillerChar()
+    if not char then return "Slasher" end
+    local n = char.Name:lower()
+
+    if n:find("slasher") or n:find("jason") then return "Slasher" end
+    if n:find("c00lkidd") or n:find("coolkidd") then return "C00lkidd" end
+    if n:find("johndoe") or n:find("john_doe") or n:find("john doe") then return "JohnDoe" end
+    if n:find("1x1x1x1") then return "1x1x1x1" end
+    if n:find("noli") then return "Noli" end
+    if n:find("guest666") or n:find("guest_666") then return "Guest666" end
+    if n:find("nosferatu") then return "Nosferatu" end
+
+    for _, obj in ipairs(char:GetChildren()) do
+        local on = obj.Name:lower()
+        if on:find("slasher") then return "Slasher" end
+        if on:find("c00lkidd") then return "C00lkidd" end
+        if on:find("johndoe") or on:find("john_doe") then return "JohnDoe" end
+        if on:find("1x1x1x1") then return "1x1x1x1" end
+        if on:find("noli") then return "Noli" end
+        if on:find("guest666") then return "Guest666" end
+        if on:find("nosferatu") then return "Nosferatu" end
+    end
+
+    return "Slasher"
+end
+
+-- ================================================
+-- SURVIVOR DETECTION
+-- Excludes: local player, dead players, lobby
+-- players, and players outside the map
+-- Public-safe: validates every player each tick
+-- ================================================
+local function GetActiveSurvivors()
+    local list = {}
+    for _, p in ipairs(Players:GetPlayers
